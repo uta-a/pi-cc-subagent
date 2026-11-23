@@ -162,14 +162,14 @@ Pi の有効な `settings.json` の `ccSubagent` を各呼び出しで読みま�
 
 既存の `renderRuns`、下部一覧、読み取り専用ライブプレビューを継続利用します。
 
-- 履歴内の行は Claude Code 2.1.330 の形式です。`⏺ Explore(説明)`（macOS 以外は `●`）、直近3件の活動、完了後は `Done (… tool uses · … tokens · …)`。`Ctrl+O` で Prompt / Response を展開。
-- 行頭の点は、実行中は 600ms ごとに点滅する薄い色、全件完了で success、失敗で error になります。種別を指定しない呼び出しは `Agent` と表示します。
-- 並列実行は `Running N Explore agents…` の見出しと、`├` / `└` / `│` の1文字の枝で各エージェントを並べます。実行中の行は薄く表示し、その下に `⎿  ` で最新の活動を出します。終了後は `N Explore agents finished`（未完了があれば `N of M`）です。
+- 履歴内の行は Claude Code 2.1.330 の形式です。`⏺ Explore(説明)`（macOS 以外は `●`）、直近3件の活動、完了後は `Done (… tool uses · … tokens · …)`。0 の項目と1秒未満の時間は省き、何も残らなければ `Done` だけです。時間は60秒未満を切り捨てます。隠れた活動は `… +N tool uses`（実行全体のツール数から表示中の行を引いた数）、端末が低いときは `In progress… · N tool uses · X tokens · (ctrl+o to expand)` です。`Ctrl+O` で Prompt / Response を展開。説明やエラーの改行・連続空白は1つの空白にまとめ、制御文字とエスケープ列は除きます。
+- 行頭の点は、実行中は薄い色です。点滅（600ms ごと）は実行中のツール結果を描くときだけで、完了通知や `/cc-subagent-demo` のように履歴に残る行は点滅しません。全件完了で success、失敗・中断で error、未完了のエージェントが残る間にエラーがあれば点滅せず薄い色のままです。種別を指定しない呼び出しと general-purpose は `Agent` と表示します。
+- 並列ツリーは**デモ専用**です。実際の呼び出しは Pi の別々のツール行になるため、1件ずつ上記の形式で表示します。ツリーは `/cc-subagent-demo`（終了後の形だけ）と `npm run preview`（実行中の形も）で確認できます。形式は `Running N Explore agents…` の見出しと、`├` / `└` / `│` の1文字の枝で各エージェントを並べ、終了後の見出しは `N Explore agents finished`（未完了があれば `N of M`）です。見出しの種別と「種別がそろうか」は subagent_type で判定します。そろう場合は各行に `name: 説明`（name がなければ説明）、そろわない場合は `種別 (説明)` を出します。実行中の行は薄く表示し、その下に `⎿  ` で最新の活動、終了後は薄い `Done` / `Failed` / `Interrupted` です。
 - 背景起動は固定の起動済み表示。完了通知はモデル向けには system-reminder 内の XML ですが、TUI では XML ではなく通常のエージェント行として描画します。
 - 下部一覧は main と実行中の子を最大8件＋残件数表示。ラベルは name、未指定なら定義名。表示名は制御文字を空白に置換し24文字まで、重複名は番号で区別します。宛先名自体は変更しません。
 - 入力が空のときの **↑↓**（Shift併用も可）でチャット → main → 子を選択。Enter で子の詳細、main では元の会話に戻ります。端では折り返しません。入力中や権限ダイアログの操作は奪いません。
 - 詳細内は ↑↓ で対象切り替え、PgUp / PgDn でスクロール、Enter / Esc で閉じます。閉じても子は停止しません。
-- `/cc-agents` で詳細、`/cc-agents-stop` で停止。`/cc-subagent-demo` と `/cc-subagent-status-demo` は API 呼び出しなしの架空データ表示です。後者は10秒で消え、`off` で即時消去できます。
+- `/cc-agents` で詳細、`/cc-agents-stop` で停止。`/cc-subagent-demo` と `/cc-subagent-status-demo` は API 呼び出しなしの架空データ表示です。前者は履歴に残るため、実行中の架空データも終了状態にして保存します。後者は10秒で消え、`off` で即時消去できます。
 
 `ctx.ui.setStatus()` を使い、既存フッターを置き換えません。縦配置・幅に応じた右寄せは `pi-cc-statusline` 側の対応が必要です。Pi 標準フッターでは改行が横表示になり、拡張ステータスを描かない独自フッターでは一覧が見えません。
 
@@ -177,7 +177,7 @@ Pi の有効な `settings.json` の `ccSubagent` を各呼び出しで読みま�
 
 ## CC との残る差異・検証範囲
 
-- Pi の別々のツール行は統合できないため、並列 Agent は1呼び出し1行。既存の並列ツリーはデモでのみ使用します。
+- Pi の別々のツール行は統合できないため、並列 Agent は1呼び出し1行。並列ツリーは `/cc-subagent-demo` と `npm run preview` でだけ表示されます。
 - 通知は Pi の custom message を followUp / triggerTurn で配送します。CC の内部 user-role 通知処理・スケジューラーそのものではありません。
 - チーム・worktree / remote 分離・子から親への SendMessage・永続トランスクリプト・ネイティブな会話表示切り替えは非対応。権限は Pi に依存し、read-only の強制サンドボックスはありません。
 - fileLocks、任意の Pi provider へのモデル解決、互換再試行、任意設定の予算／結果ファイルは Pi 用の適応です。

@@ -39,11 +39,14 @@
 ## 履歴内の行の更新（2.1.330）
 
 - 参照：`~/.local/share/claude/versions/2.1.330`（SHA-256 `f7c5093b9dd6560d08af28bc27b123fb55091deae3180ac39df199522da86815`）の埋め込み JS。バイナリは同梱しません。
-- `Ote`：行頭の点。未解決の間は薄い色で 600ms ごとに点滅、エラーで error、完了で success。`src/render.ts` の `statusDot`。
-- `_Go`：行の名前は `subagent_type`、未指定なら `Agent`（2.1.19 の `Task` から変更）。
-- `e_a`：並列時の見出し `Running N <type> agents…` / `N <type> agents finished`（未完了があれば `N of M`）。種別がそろわない、または general-purpose のときは `agents`。
-- `vg` / `eC`：各行は左3列＋2列の枝（`├ ` / `└ ` / `│ `）。1行目は種別がそろう場合は説明を太字、そろわない場合は `種別 (説明)`、続けて ` · N tool uses · X tokens`（`go` 形式、`.0` を省く）。実行中の行は薄く表示。2行目は `⎿  ` と最新の活動（なければ `Initializing…`）、終了後は `Done`。
-- 実行中の隠れた活動数は `… +N tool uses` 形式。
+- `Ote`：行頭の点。点滅（600ms ごと）は `shouldAnimate` が真の間だけ。未解決の間は薄い色で、エラーがあれば点滅せず薄い色のまま。解決後はエラー（`Sg` で failed・stopped などが isError）があれば error、全件完了で success、それ以外は薄い色。Pi では renderResult の `isPartial` が真のときだけ点滅させ、完了通知とエントリの renderer では点滅させない。`src/render.ts` の `statusDot`。
+- `_Go` / `yqs`：行の名前は `subagent_type`、未指定と general-purpose は `Agent`（2.1.19 の `Task` から変更）。`worker` の特例と WebFetch 用の分岐（`pfe`）は移植していない。単独行は Pi 独自に name を優先する（CC の Agent ツールの `userFacingName` の定義そのものは未確認）。
+- `e_a`：並列時の見出し `Running N <type> agents…` / `N <type> agents finished`（未完了があれば `N of M`）。`<type>` は全行の `_Go` の結果が同じで、`Agent` 以外のときだけ付く。そろわなければ `agents`。
+- `vg` / `eC`：各行は左3列＋2列の枝（`├ ` / `└ ` / `│ `）。種別がそろう場合は `name ?? 説明 ?? 種別` を太字にし、name と説明の両方があれば薄い `: 説明` を続ける。そろわない場合は太字の種別と ` (説明)`（説明が空なら括弧ごと省く）。続けて ` · N tool uses · X tokens`（0 は省く、`go` 形式で `.0` を省く）。実行中の行は全体を薄く表示。2行目は薄い `⎿  ` と最新の活動（なければ `Initializing…`）、終了後は `hn` + `wi` で `Done` / `Failed` / `Interrupted`。説明は `replace(/\s+/g," ").trim()`、Pi では加えて制御文字とエスケープ列を除く。
+- `Xga`：完了行 `Done (N tool uses · X tokens · 時間)`。0 の項目と1000ms未満の時間を省き、何もなければ `Done`。
+- `EY` / `hc`：進捗がないうちは `Initializing…`。端末が低いときは `In progress… · N tool uses · X tokens · (ctrl+o to expand)`（件数は太字、0 は省く）。隠れた活動数は `… +N tool uses`。Pi では実行全体のツール数から表示中のツール行を引いて求める。
+- `Cn`：60秒未満は切り捨てた秒、それ以上は秒を四捨五入して分・時・日へ桁上げ。
+- Pi では並列ツリーに実際の呼び出しは届かない（ツール行は1呼び出しずつ）。表示されるのは `/cc-subagent-demo`（履歴に残るので終了後の形だけ）と `npm run preview`。
 - 下部一覧（`● main` / `○ 名前`）はユーザー指定のドット表示のため変更していません。
 
 ## 一次資料（旧表示実装：2.1.19）
