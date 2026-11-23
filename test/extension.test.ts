@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { harness, response, flush, model } from "./helpers.ts";
 import { FIELD_DESCRIPTIONS, AGENT_PROMPT, SEND_PROMPT } from "../src/cc-texts.ts";
 import { settings } from "../src/settings.ts";
+import { RESULT_MESSAGE_TYPE } from "../src/background.ts";
+import { DOT } from "../src/render.ts";
+import { demoRuns } from "../src/preview.ts";
+import { active, type Details } from "../src/state.ts";
 
 test("registers exactly Agent, SendMessage and TaskStop; Agent schema is CC's subset", () => {
   const h = harness(); assert.deepEqual([...h.tools.keys()], ["Agent", "SendMessage", "TaskStop"]);
@@ -91,4 +95,22 @@ test("settings validate types with honest defaults and are re-read each call", a
   h.config({ maxConcurrent: 1 }); await h.agent(); await assert.rejects(h.agent(), /run 1 subagents/);
   h.config({ maxConcurrent: 2 }); await h.agent(); assert.equal(h.pending.length, 2);
   for (const pending of h.pending) pending.resolve(response()); await flush(); h.shutdown();
+});
+
+test("only a streaming Agent result blinks; stored history never does", async () => {
+  const h = harness(); const now = Date.now; Date.now = () => 600; // the blink's off phase
+  try {
+    const runs = demoRuns()[0], hint = { keyHint: () => "", keyText: () => "" };
+    const tool = h.tools.get("Agent")!, result = { content: [], details: { runs } };
+    assert.ok(tool.renderResult(result, { expanded: false, isPartial: true }, h.theme, hint).render(120)[0].startsWith("  "));
+    assert.ok(tool.renderResult(result, { expanded: false, isPartial: false }, h.theme, hint).render(120)[0].startsWith(DOT));
+    const message = { role: "custom" as const, customType: RESULT_MESSAGE_TYPE, content: "", display: true, details: { runs }, timestamp: 0 };
+    assert.ok(h.renderers.get(RESULT_MESSAGE_TYPE)!(message, { expanded: false, outputPad: 0, ...hint }, h.theme)!.render(120)[0].startsWith(DOT));
+    const entry = { type: "custom" as const, customType: "cc-subagent-preview", data: { runs }, id: "e", parentId: null, timestamp: "" };
+    assert.ok(h.entryRenderers.get("cc-subagent-preview")!(entry, { expanded: false, ...hint }, h.theme)!.render(120)[0].startsWith(DOT));
+  } finally { Date.now = now; }
+  await h.commands.get("cc-subagent-demo")!("", h.ctx);
+  assert.equal(h.entries.length, demoRuns().length);
+  for (const { data } of h.entries) assert.ok(!(data as Details).runs.some(active));
+  h.shutdown();
 });

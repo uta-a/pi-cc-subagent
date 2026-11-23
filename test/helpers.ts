@@ -18,13 +18,15 @@ interface Tool {
   executionMode?: string;
   execute(id: string, params: Record<string, unknown>, signal: AbortSignal | undefined, update: ((result: Result) => void) | undefined, ctx: ExtensionToolContext): Promise<Result>;
   renderCall(args: Record<string, unknown>, theme: Theme, context: unknown): Component;
-  renderResult(result: Result, options: { expanded: boolean }, theme: Theme, context: { keyHint: (id: string, label: string) => string; isError?: boolean }): Component;
+  renderResult(result: Result, options: { expanded: boolean; isPartial?: boolean }, theme: Theme, context: { keyHint: (id: string, label: string) => string; isError?: boolean }): Component;
 }
 export function harness() {
   const events = new Map<string, (event: unknown, ctx: ExtensionContext) => unknown>();
   const commands = new Map<string, (args: string, ctx: ExtensionCommandContext) => Promise<void>>();
   const tools = new Map<string, Tool>();
   const renderers = new Map<string, Parameters<ExtensionAPI["registerMessageRenderer"]>[1]>();
+  const entryRenderers = new Map<string, Parameters<ExtensionAPI["registerEntryRenderer"]>[1]>();
+  const entries: { customType: string; data: unknown }[] = [];
   const sent: { message: Parameters<ExtensionAPI["sendMessage"]>[0]; options: Parameters<ExtensionAPI["sendMessage"]>[1] }[] = [];
   const writes: (string | undefined)[] = [], notices: string[] = [];
   const pending: { resolve: (value: AssistantMessage) => void; signal: AbortSignal }[] = [];
@@ -38,7 +40,8 @@ export function harness() {
     on(name: string, handler: (event: unknown, ctx: ExtensionContext) => unknown) { events.set(name, handler); },
     registerTool(definition: Tool) { tools.set(definition.name, definition); },
     registerCommand(name: string, definition: { handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> }) { commands.set(name, definition.handler); },
-    registerEntryRenderer() {},
+    registerEntryRenderer(name: string, renderer: Parameters<ExtensionAPI["registerEntryRenderer"]>[1]) { entryRenderers.set(name, renderer); },
+    appendEntry(customType: string, data: unknown) { entries.push({ customType, data }); },
     registerMessageRenderer(name: string, renderer: Parameters<ExtensionAPI["registerMessageRenderer"]>[1]) { renderers.set(name, renderer); },
     sendMessage(message: Parameters<ExtensionAPI["sendMessage"]>[0], options: Parameters<ExtensionAPI["sendMessage"]>[1]) { sent.push({ message, options }); },
     sendUserMessage() {},
@@ -70,7 +73,7 @@ export function harness() {
   } as unknown as ExtensionToolContext & ExtensionCommandContext;
   extension(pi);
   const call = (name: string, params: Record<string, unknown>, signal?: AbortSignal, update?: (result: Result) => void) => tools.get(name)!.execute("same-id", params, signal, update, ctx);
-  return { pi, ctx, theme, events, commands, tools, renderers, sent, writes, notices, pending, conversations, choices, models, nested, call,
+  return { pi, ctx, theme, events, commands, tools, renderers, entryRenderers, entries, sent, writes, notices, pending, conversations, choices, models, nested, call,
     agent: (params: Record<string, unknown> = {}, signal?: AbortSignal, update?: (result: Result) => void) => call("Agent", { ...task, ...params }, signal, update),
     config: (value: unknown) => { config = value; }, thinking: (value: string) => { thinking = value; }, available: (value: Model<Api>[]) => { available = value; }, busy: () => { idle = false; },
     // Renders sections the way Pi wraps them, so tests see the prompt the model gets.

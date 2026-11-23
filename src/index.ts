@@ -2,8 +2,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Container, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { createRun, type Details } from "./state.ts";
-import { renderRuns } from "./render.ts";
-import { demoRuns } from "./preview.ts";
+import { agentType, renderRuns } from "./render.ts";
+import { settledDemoRuns } from "./preview.ts";
 import { AgentStatus } from "./status.ts";
 import { AgentNavigation, safeText } from "./navigation.ts";
 import { BackgroundAgents, RESULT_MESSAGE_TYPE } from "./background.ts";
@@ -120,11 +120,11 @@ export default function ccSubagent(pi: ExtensionAPI): void {
         details => onUpdate?.({ content: [{ type: "text", text: "Agent in progress" }], details }));
     },
     renderCall() { return new Container(); },
-    renderResult(result, { expanded }, theme, renderer) {
+    renderResult(result, { expanded, isPartial }, theme, renderer) {
       const details = result.details as Details | undefined;
-      if (details?.background) return new Text(`Agent launched: ${safeText(details.runs[0].task.name ?? details.runs[0].task.subagent_type ?? "general-purpose")} (${safeText(details.runs[0].task.description)})`, 0, 0);
+      if (details?.background) return new Text(`Agent launched: ${safeText(details.runs[0].task.name ?? agentType(details.runs[0].task))} (${safeText(details.runs[0].task.description)})`, 0, 0);
       if (!details?.runs?.length) return new Text(result.content.filter(p => p.type === "text").map(p => p.text).join("\n"), 0, 0);
-      return renderRuns(details.runs, theme, { expanded, hint: renderer.keyHint("app.tools.expand", "to expand"), rows: process.stdout.rows });
+      return renderRuns(details.runs, theme, { expanded, hint: renderer.keyHint("app.tools.expand", "to expand"), rows: process.stdout.rows, animate: isPartial });
     },
   });
   pi.registerTool({
@@ -208,7 +208,7 @@ export default function ccSubagent(pi: ExtensionAPI): void {
     description: "Show synthetic Claude Code-style subagent rows without making model calls",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") { ctx.ui.notify("Demo requires interactive mode", "warning"); return; }
-      for (const runs of demoRuns()) pi.appendEntry("cc-subagent-preview", { runs });
+      for (const runs of settledDemoRuns()) pi.appendEntry("cc-subagent-preview", { runs });
     },
   });
 }

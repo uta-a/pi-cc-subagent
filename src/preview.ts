@@ -1,4 +1,4 @@
-import { createRun, type Run } from "./state.ts";
+import { active, createRun, type Run } from "./state.ts";
 
 /** Synthetic fixtures, never represented as real agent results. */
 export function demoRuns(): Run[][] {
@@ -14,4 +14,8 @@ export function demoRuns(): Run[][] {
   const error = createRun({ subagent_type: "Plan", description: "Interrupted task [demo]", prompt: "Plan a refactor." });
   Object.assign(error, { status: "aborted", error: "Interrupted" });
   return [[running], [done], [running, second], [error]];
+}
+/** Entries are stored history, so `/cc-subagent-demo` saves the fixtures finished: nothing in the transcript claims to be live. */
+export function settledDemoRuns(): Run[][] {
+  return demoRuns().map(runs => runs.map(run => active(run) ? { ...run, status: "completed" as const, durationMs: run.durationMs || 18_000 } : run));
 }
