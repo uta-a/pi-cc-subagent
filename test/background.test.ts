@@ -187,6 +187,18 @@ test("resume re-reads budget settings without changing its original model or eff
   assert.equal("maxTokens" in h.choices[2], false); h.pending[2].resolve(response()); await flush(); h.shutdown();
 });
 
+test("an omitted agent type is shown as Agent, not general-purpose", async () => {
+  const h = harness(); const tool = h.tools.get("Agent")!;
+  const call = h.agent({ run_in_background: false }); await flush();
+  h.pending[0].resolve(response("answer")); const result = await call;
+  assert.equal(result.details!.runs[0].task.subagent_type, "general-purpose");
+  const row = tool.renderResult(result, { expanded: false }, h.theme, { keyHint: () => "" }).render(200)[0];
+  assert.match(row, /Agent\(Find code\)/); assert.doesNotMatch(row, /general-purpose/);
+  await h.agent(); h.pending[1].resolve(response("later")); await flush();
+  const message = { ...h.sent[0].message, role: "custom" as const, timestamp: Date.now() };
+  const notice = h.renderers.get(RESULT_MESSAGE_TYPE)!(message, { expanded: false, outputPad: 0, keyHint: () => "", keyText: () => "" }, h.theme)!.render(200)[0];
+  assert.match(notice, /Agent\(Find code\)/); assert.doesNotMatch(notice, /general-purpose/); h.shutdown();
+});
 test("message renderer uses Done/Prompt/Response, never raw XML; launch renderer is a receipt", async () => {
   const h = harness(); const launch = await h.agent({ name: "worker" });
   const rendered = h.tools.get("Agent")!.renderResult(launch, { expanded: false }, h.theme, { keyHint: () => "" }).render(200).join("\n");
@@ -195,7 +207,7 @@ test("message renderer uses Done/Prompt/Response, never raw XML; launch renderer
   const renderer = h.renderers.get(RESULT_MESSAGE_TYPE)!;
   const message = { ...h.sent[0].message, role: "custom" as const, timestamp: Date.now() };
   const view = (expanded: boolean) => renderer(message, { expanded, outputPad: 0, keyHint: () => "custom-key to expand", keyText: () => "custom-key" }, h.theme)!.render(200).join("\n");
-  assert.match(view(false), /Done \(0 tool uses · 110 tokens/); assert.doesNotMatch(view(false), /task-notification|Final answer/);
+  assert.match(view(false), /Done \(110 tokens\)/); assert.doesNotMatch(view(false), /task-notification|Final answer/);
   assert.match(view(true), /Final answer/); assert.match(view(true), /Prompt:/); h.shutdown();
 });
 test("live background preview survives receipt and shows final status", async () => {

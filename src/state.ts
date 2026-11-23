@@ -65,6 +65,13 @@ export function customName(task: Task): string | undefined {
   const clean = task.name?.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(/\s+/g, " ").trim();
   return clean ? [...clean].slice(0, MAX_NAME_LENGTH).join("") : undefined;
 }
+/** One display line: terminal escape sequences and control characters removed, whitespace runs collapsed. */
+export function oneLine(text = ""): string {
+  return text.replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, "")
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/[\x00-\x08\x0e-\x1f\x7f-\x9f]/g, "")
+    .replace(/\s+/g, " ").trim();
+}
 export function active(run: Run): boolean {
   return run.status === "running" || run.status === "pending";
 }
