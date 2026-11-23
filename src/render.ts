@@ -12,7 +12,7 @@ export interface ViewOptions {
   now?: number;
 }
 
-// Independently implemented from observed output of the official 2.1.19 bundle.
+// Independently implemented from the official bundles: formats from 2.1.19, rows from 2.1.330.
 export function formatTokens(tokens: number): string {
   return new Intl.NumberFormat("en", {
     notation: "compact", minimumFractionDigits: tokens >= 1000 ? 1 : 0, maximumFractionDigits: 1,
@@ -28,8 +28,12 @@ export function formatDuration(ms: number): string {
   if (hours) return `${hours}h ${minutes}m ${seconds}s`;
   return `${minutes}m ${seconds}s`;
 }
+/** `go` of 2.1.330: the compact notation without a trailing ".0" (1k, 12.4k). */
+export function compactTokens(tokens: number): string {
+  return formatTokens(tokens).replace(".0", "");
+}
 export function stats(run: Run): string {
-  return `${run.toolUses} tool ${run.toolUses === 1 ? "use" : "uses"} · ${formatTokens(run.tokens)} tokens`;
+  return `${run.toolUses} tool ${run.toolUses === 1 ? "use" : "uses"} · ${compactTokens(run.tokens)} tokens`;
 }
 export function summary(run: Run): string {
   if (run.status === "pending") return "Queued…";
@@ -39,11 +43,29 @@ export function summary(run: Run): string {
   return run.activities.at(-1)?.text ?? "Initializing…";
 }
 
+/** `Fc`: the message dot, ⏺ on macOS and ● elsewhere. */
+export const DOT = process.platform === "darwin" ? "\u23FA" : "\u25CF";
+
+/**
+ * `Ote` of 2.1.330: faint and blinking every 600 ms while any agent runs, `error` when one failed,
+ * `success` when all finished, faint when they ended without all finishing.
+ */
+export function statusDot(runs: Run[], theme: Palette, now = Date.now()): string {
+  if (runs.some(active)) return Math.floor(now / 600) % 2 === 0 ? theme.fg("dim", DOT) : " ";
+  if (runs.some(run => run.status === "failed")) return theme.fg("error", DOT);
+  if (runs.every(run => run.status === "completed")) return theme.fg("success", DOT);
+  return theme.fg("dim", DOT);
+}
+
+/** `_Go`: the row name is the agent type, or "Agent" when none was given. */
+const toolName = (run: Run) => customName(run.task) ?? run.task.subagent_type ?? "Agent";
+
 export function renderRuns(runs: Run[], theme: Palette, options: ViewOptions): Component {
   return {
     invalidate() {},
     render(width) {
       const lines: string[] = [];
+      const now = options.now ?? Date.now();
       const dim = (s: string) => theme.fg("dim", s);
       const body = (prefix: string, text: string, wrap = false) => {
         if (!wrap) { lines.push(truncateToWidth(prefix + text, width)); return; }
@@ -54,21 +76,32 @@ export function renderRuns(runs: Run[], theme: Palette, options: ViewOptions): C
       };
       const hint = options.hint ? dim(` (${options.hint})`) : "";
       if (runs.length > 1) {
+        // `e_a` + `vg`: heading, then one row per agent behind 3 columns and a 2-column connector.
         const running = runs.some(active);
         const sameType = runs.every(r => typeName(r) === typeName(runs[0]));
-        const type = sameType ? `${typeName(runs[0])} agents` : "agents";
-        lines.push(`${theme.fg(runs.some(failed) ? "error" : running ? "warning" : "success", "●")} ${running ? "Running " : ""}${theme.bold(String(runs.length))} ${type}${running ? "…" : " finished"}${hint}`);
+        const shared = sameType && typeName(runs[0]) !== "general-purpose" ? `${typeName(runs[0])} agents` : "agents";
+        const done = runs.filter(run => run.status === "completed").length;
+        const count = done === runs.length ? String(done) : `${done} of ${runs.length}`;
+        const heading = running
+          ? `Running ${theme.bold(String(runs.length))} ${shared}…`
+          : `${theme.bold(count)} ${shared} finished`;
+        lines.push(truncateToWidth(`${statusDot(runs, theme, now)} ${heading}${hint}`, width));
         runs.forEach((run, i) => {
           const last = i === runs.length - 1;
-          const title = sameType ? theme.bold(run.task.description) : `${theme.bold(typeName(run))} (${run.task.description})`;
-          body(`   ${last ? "└─" : "├─"} `, `${title} · ${stats(run)}`);
-          body(`   ${last ? " " : "│"}  `, dim(summary(run)));
-          if (options.expanded) details(run, `   ${last ? " " : "│"}  `);
+          const name = customName(run.task);
+          const title = sameType
+            ? `${theme.bold(name ?? run.task.description)}${name && run.task.description ? dim(`: ${run.task.description}`) : ""}`
+            : `${theme.bold(typeName(run))} (${run.task.description})`;
+          const counts = `${run.toolUses > 0 ? ` · ${run.toolUses} tool ${run.toolUses === 1 ? "use" : "uses"}` : ""}${run.tokens > 0 ? ` · ${compactTokens(run.tokens)} tokens` : ""}`;
+          const row = `${title}${counts}`;
+          body(`   ${dim(last ? "└ " : "├ ")}`, active(run) ? dim(row) : row);
+          const activity = active(run) ? (run.activities.at(-1)?.text ?? "Initializing…") : run.status === "completed" ? "Done" : summary(run);
+          body(`   ${dim(last ? "  " : "│ ")}`, theme.fg(failed(run) ? "error" : "dim", `⎿  ${activity}`));
+          if (options.expanded) details(run, `   ${last ? " " : "│"}    `);
         });
       } else if (runs[0]) {
         const run = runs[0];
-        const type = customName(run.task) ?? (run.task.subagent_type === "general-purpose" || !run.task.subagent_type ? "Task" : run.task.subagent_type);
-        body("", `${theme.fg(failed(run) ? "error" : active(run) ? "warning" : "success", "●")} ${theme.bold(type)}(${run.task.description})${hint}`);
+        body("", `${statusDot(runs, theme, now)} ${theme.bold(toolName(run))}(${run.task.description})${hint}`);
         if (options.expanded) details(run, "     ");
         if (active(run) && !options.expanded) {
           const compact = (options.rows ?? 40) < 16;
@@ -78,7 +111,7 @@ export function renderRuns(runs: Run[], theme: Palette, options: ViewOptions): C
             if (!activities.length) body("  ⎿  ", dim(summary(run)));
             activities.forEach((item, i) => body(i === 0 ? "  ⎿  " : "     ", theme.fg(item.error ? "error" : "dim", item.text)));
             const hidden = run.activities.length - activities.length;
-            if (hidden > 0) body("     ", dim(`+${hidden} more tool ${hidden === 1 ? "use" : "uses"}${options.hint ? ` (${options.hint})` : ""}`));
+            if (hidden > 0) body("     ", dim(`… +${hidden} tool ${hidden === 1 ? "use" : "uses"}${options.hint ? ` (${options.hint})` : ""}`));
           }
         } else {
           body("  ⎿  ", theme.fg(failed(run) ? "error" : "dim", summary(run)));

@@ -162,7 +162,9 @@ Pi の有効な `settings.json` の `ccSubagent` を各呼び出しで読みま�
 
 既存の `renderRuns`、下部一覧、読み取り専用ライブプレビューを継続利用します。
 
-- 履歴内は `● Explore(説明)`、直近3件の活動、完了後は `Done (… tool uses · … tokens · …)`。`Ctrl+O` で Prompt / Response を展開。
+- 履歴内の行は Claude Code 2.1.330 の形式です。`⏺ Explore(説明)`（macOS 以外は `●`）、直近3件の活動、完了後は `Done (… tool uses · … tokens · …)`。`Ctrl+O` で Prompt / Response を展開。
+- 行頭の点は、実行中は 600ms ごとに点滅する薄い色、全件完了で success、失敗で error になります。種別を指定しない呼び出しは `Agent` と表示します。
+- 並列実行は `Running N Explore agents…` の見出しと、`├` / `└` / `│` の1文字の枝で各エージェントを並べます。実行中の行は薄く表示し、その下に `⎿  ` で最新の活動を出します。終了後は `N Explore agents finished`（未完了があれば `N of M`）です。
 - 背景起動は固定の起動済み表示。完了通知はモデル向けには system-reminder 内の XML ですが、TUI では XML ではなく通常のエージェント行として描画します。
 - 下部一覧は main と実行中の子を最大8件＋残件数表示。ラベルは name、未指定なら定義名。表示名は制御文字を空白に置換し24文字まで、重複名は番号で区別します。宛先名自体は変更しません。
 - 入力が空のときの **↑↓**（Shift併用も可）でチャット → main → 子を選択。Enter で子の詳細、main では元の会話に戻ります。端では折り返しません。入力中や権限ダイアログの操作は奪いません。
