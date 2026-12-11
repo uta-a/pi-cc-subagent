@@ -1,6 +1,6 @@
 {
   "name": "pi-cc-subagent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Claude Code 2.1.322-style Agent, SendMessage and TaskStop for Pi with live subagent UI",
   "type": "module",
   "license": "MIT",
