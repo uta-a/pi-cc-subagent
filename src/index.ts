@@ -9,13 +9,15 @@ import { AgentNavigation, safeText } from "./navigation.ts";
 import { BackgroundAgents, RESULT_MESSAGE_TYPE } from "./background.ts";
 import { FileLocks, mutationPath } from "./locks.ts";
 import { ResultFiles } from "./results.ts";
+import { builtins, agentListing } from "./definitions.ts";
 import { settings } from "./settings.ts";
-import { resolvePolicy } from "./policy.ts";
+import { resolveModel, resolvePolicy } from "./policy.ts";
 import { AGENT_PROMPT, SEND_PROMPT, FIELD_DESCRIPTIONS as D } from "./cc-texts.ts";
 
 export const agentSchema = Type.Object({
   description: Type.String({ description: D.description }),
   prompt: Type.String({ description: D.prompt }),
+  subagent_type: Type.Optional(Type.Union([Type.Literal("Explore"), Type.Literal("Plan")], { description: D.subagent_type })),
   model: Type.Optional(Type.String({ description: D.model })),
   effort: Type.Optional(Type.Union((["low", "medium", "high", "xhigh", "max"] as const).map(value => Type.Literal(value)), { description: D.effort })),
   run_in_background: Type.Optional(Type.Boolean({ description: D.run_in_background })),
@@ -53,9 +55,26 @@ export default function ccSubagent(pi: ExtensionAPI): void {
     timers.clear();
     status.shutdown(ctx);
   });
-  pi.on("before_agent_start", (_event, ctx) => {
+  pi.on("before_agent_start", (event, ctx) => {
     clearDemo(ctx);
     navigation.attach(ctx);
+    const active = new Set(pi.getActiveTools());
+    const config = settings(pi);
+    const available = ctx.modelRegistry.getAvailable();
+    // Same order as an Agent call without a model argument; rebuilt every turn, so it follows /model changes.
+    const modelOf = () => {
+      if (!ctx.model) return "inherit (no main model selected)";
+      if (config.autoModel) return "auto (chosen per task)";
+      const spec = config.defaultModel;
+      try { const model = resolveModel(spec, ctx.model, available); return `${model.provider}/${model.id}`; }
+      catch { return `unavailable (${spec})`; }
+    };
+    const listing = agentListing(builtins(), pi.getAllTools().filter(tool => active.has(tool.name)), modelOf);
+    // A section (not a returned systemPrompt): Pi patches only changed sections, and pi-claude-bridge forwards sections but drops replaced prompts.
+    const sections = event.systemPromptOptions?.sections;
+    const text = `${listing}\nWhen you launch multiple agents for independent work, send them in a single message with multiple Agent calls.`;
+    if (sections) sections["system-reminder"] = text;
+    else return { systemPrompt: `${event.systemPrompt}\n\n<system-reminder>\n${text}\n</system-reminder>` };
   });
   const fromChild = (parent: string | undefined) => parent !== undefined && [...childCallRoots].some(root => parent === root || parent.startsWith(`${root}/`));
   pi.on("tool_call", (event, ctx) => {
@@ -77,6 +96,10 @@ export default function ccSubagent(pi: ExtensionAPI): void {
     promptSnippet: "Launch a new agent", parameters: agentSchema, renderShell: "self",
     async execute(id, params, signal, onUpdate, ctx) {
       if (disposed) throw new Error("Subagent extension has shut down");
+      const active = builtins();
+      const type = params.subagent_type;
+      const definition = type !== undefined ? active.find(def => def.name === type) : undefined;
+      if (type !== undefined && !definition) throw new Error(`Agent type "${type}" not found. Omit subagent_type for the general agent, or use: ${active.map(def => def.name).join(", ")}`);
       if (!ctx.model) throw new Error("Select a Pi model before running a subagent.");
       const config = settings(pi);
       const task = { ...params };
@@ -86,7 +109,7 @@ export default function ccSubagent(pi: ExtensionAPI): void {
       clearDemo(ctx);
       navigation.attach(ctx);
       childCallRoots.add(id);
-      return background.launch(task, ctx, { results, config, policy }, params.run_in_background !== false, signal,
+      return background.launch(task, ctx, { results, definition, config, policy }, params.run_in_background !== false, signal,
         details => onUpdate?.({ content: [{ type: "text", text: "Agent in progress" }], details }));
     },
     renderCall() { return new Container(); },
@@ -132,11 +155,13 @@ export default function ccSubagent(pi: ExtensionAPI): void {
     },
   });
   pi.registerCommand("cc-agent", {
-    description: "Delegate a task: /cc-agent <task>",
+    description: "Delegate a task: /cc-agent [Explore|Plan] <task>",
     handler: async (args, ctx) => {
-      const prompt = args.trim();
-      if (!prompt) { ctx.ui.notify("Usage: /cc-agent <task>", "info"); return; }
-      const task = { description: prompt.slice(0, 80), prompt };
+      const match = args.trim().match(/^(?:(\S+)\s+)?([\s\S]+)$/);
+      if (!match) { ctx.ui.notify("Usage: /cc-agent [Explore|Plan] <task>", "info"); return; }
+      const known = builtins().some(def => def.name === match[1]);
+      const prompt = known ? match[2] : args.trim();
+      const task = { ...(known ? { subagent_type: match[1] } : {}), description: prompt.slice(0, 80), prompt };
       pi.sendUserMessage(`Call Agent with these arguments, then summarize the result when it arrives:\n${JSON.stringify(task)}`, ctx.isIdle() ? undefined : { deliverAs: "followUp" });
     },
   });

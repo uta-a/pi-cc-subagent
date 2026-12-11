@@ -1,19 +1,13 @@
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import type { Message, SimpleStreamOptions, Tool } from "@earendil-works/pi-ai";
+import type { Message, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { addUsage, toolLabel, type Effort, type Run } from "./state.ts";
 import { resolvePolicy } from "./policy.ts";
+import { builtins, childTools, type Definition } from "./definitions.ts";
 import { mutationPath, type FileLocks } from "./locks.ts";
 import type { ResultFiles } from "./results.ts";
 import type { Settings } from "./settings.ts";
-
-export function childTools<T extends Tool>(tools: readonly T[]): T[] {
-  return tools.filter(tool => {
-    const name = tool.name.toLowerCase();
-    return !["agent", "sendmessage", "taskstop"].includes(name) && !name.includes("ask_user");
-  });
-}
 
 export interface Conversation {
   messages: Message[];
@@ -25,6 +19,7 @@ export interface RunnerOptions {
   locks?: FileLocks;
   results?: ResultFiles;
   label?: string;
+  definition?: Definition;
   config?: Settings;
   thinking?: Effort;
   policy?: ReturnType<typeof resolvePolicy>;
@@ -81,6 +76,8 @@ export async function runAgent(run: Run, ctx: ExtensionToolContext, signal: Abor
   try {
     signal.throwIfAborted();
     if (!ctx.model) throw new Error("Select a Pi model before running a subagent.");
+    const definition = options.definition ?? (run.task.subagent_type ? builtins().find(d => d.name === run.task.subagent_type) : undefined);
+    if (run.task.subagent_type && !definition) throw new Error(`Unknown agent type: ${run.task.subagent_type}`);
     const config = options.config ?? { maxConcurrent: 20, budgets: "off", autoModel: false, resultFiles: false, fileLocks: true };
     const available = ctx.modelRegistry.getAvailable?.() ?? [ctx.model];
     const scoped = ctx.scopedModels?.length ? available.filter(model => ctx.scopedModels.some(entry => entry.model.provider === model.provider && entry.model.id === model.id)) : available;
@@ -88,10 +85,11 @@ export async function runAgent(run: Run, ctx: ExtensionToolContext, signal: Abor
     run.model = `${model.provider}/${model.id}`;
     run.effort = effort;
     run.profile = profile;
-    const tools = childTools(ctx.tools);
+    const tools = childTools(ctx.tools, definition);
     const toolsByName = new Set(tools.map(t => t.name));
+    const system = definition ? `${ctx.getSystemPrompt()}\n\n${definition.prompt}` : ctx.getSystemPrompt();
     if (messages.length === 0) messages.push(
-      { role: "system", content: ctx.getSystemPrompt(), toolsAdded: tools, timestamp: Date.now() },
+      { role: "system", content: system, toolsAdded: tools, timestamp: Date.now() },
       { role: "user", content: run.task.prompt, timestamp: Date.now() },
     );
     const seen = new Set<string>();

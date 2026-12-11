@@ -1,11 +1,12 @@
 import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import { runAgent, conversation, childTools, type Conversation, type RunnerOptions } from "./runner.ts";
+import { runAgent, conversation, type Conversation, type RunnerOptions } from "./runner.ts";
 import { foregroundText, launchText, notification } from "./formats.ts";
 import { FileLocks } from "./locks.ts";
 import { createRun, failed, type Details, type Run, type Task } from "./state.ts";
 import type { AgentStatus } from "./status.ts";
 import type { Settings } from "./settings.ts";
 import { LIMITS, taskProfile } from "./policy.ts";
+import { childTools } from "./definitions.ts";
 
 export const RESULT_MESSAGE_TYPE = "cc-subagent-result";
 export function capacityError(max: number): string {
@@ -104,7 +105,7 @@ export class BackgroundAgents {
     this.status.track(run.id, [run]);
     const options = { ...entry.options, conversation: entry.conversation };
     // Only background edit/write paths participate; bash is not intercepted.
-    const writable = childTools(ctx.tools).some(tool => tool.name === "write" || tool.name === "edit");
+    const writable = childTools(ctx.tools, options.definition).some(tool => tool.name === "write" || tool.name === "edit");
     if (background && writable && options.config?.fileLocks) {
       this.locks.start(run, this.status.name(run));
       options.locks = this.locks;

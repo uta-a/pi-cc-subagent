@@ -15,6 +15,7 @@ export function foregroundText(run: Run): string {
   const text = [run.error, run.resultText ?? run.output].filter(Boolean).join("\n\n");
   if (run.status !== "completed") return capResult(text);
   const body = text || "(Subagent completed but returned no output.)";
+  if (["Explore", "Plan"].includes(run.task.subagent_type ?? "")) return capResult(body);
   const trailer = `\nagentId: ${run.id} (use SendMessage with to: '${run.id}', summary: '<5-10 word recap>' to continue this agent)\n<usage>subagent_tokens: ${run.tokens}\ntool_uses: ${run.toolUses}\nduration_ms: ${run.durationMs}</usage>`;
   return capResult(body, MAX_RESULT_CHARS - trailer.length) + trailer;
 }

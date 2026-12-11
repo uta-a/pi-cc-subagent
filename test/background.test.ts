@@ -30,13 +30,16 @@ test("background is default; each call has a cryptographic ID, frozen receipt an
   h.shutdown();
 });
 
-test("false waits and foreground format includes agentId and usage", async () => {
-  const h = harness(); let settled = false;
-  const call = h.agent({ run_in_background: false }).then(result => { settled = true; return result; });
-  await flush(); assert.equal(settled, false);
-  h.pending[0].resolve(response("answer")); const result = await call;
-  assert.match(result.content[0].text, new RegExp(`^answer\\nagentId: ${idOf(result)} .*\\n<usage>subagent_tokens: 110\\ntool_uses: 0\\nduration_ms: \\d+</usage>$`));
-  assert.equal(result.usage!.totalTokens, 110); assert.equal(h.sent.length, 0); h.shutdown();
+test("false waits and foreground formats include usage except Explore/Plan", async () => {
+  for (const type of [undefined, "Explore", "Plan"] as const) {
+    const h = harness(); let settled = false;
+    const call = h.agent({ ...(type ? { subagent_type: type } : {}), run_in_background: false }).then(result => { settled = true; return result; });
+    await flush(); assert.equal(settled, false);
+    h.pending[0].resolve(response("answer")); const result = await call;
+    if (type) assert.equal(result.content[0].text, "answer");
+    else assert.match(result.content[0].text, new RegExp(`^answer\\nagentId: ${idOf(result)} .*\\n<usage>subagent_tokens: 110\\ntool_uses: 0\\nduration_ms: \\d+</usage>$`));
+    assert.equal(result.usage!.totalTokens, 110); assert.equal(h.sent.length, 0); h.shutdown();
+  }
 });
 test("empty output completes with CC placeholder; foreground errors retain partial text", async () => {
   for (const failed of [false, true]) {

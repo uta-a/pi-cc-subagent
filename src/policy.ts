@@ -11,8 +11,8 @@ export const LIMITS = {
 export function taskProfile(task: Task): Profile {
   if (task.profile && task.profile !== "auto") return task.profile;
   const text = `${task.description} ${task.prompt}`;
-  if (/architecture|race condition|deadlock|security audit|cryptograph|セキュリティ監査|脆弱性|デッドロック|競合状態|アーキテクチャ|設計判断/i.test(text)) return "deep";
-  if (/\b(typo|rename|formatting)\b|誤字|軽微な修正|表記ゆれ/.test(text)) return "quick";
+  if (task.subagent_type === "Plan" || /architecture|race condition|deadlock|security audit|cryptograph|セキュリティ監査|脆弱性|デッドロック|競合状態|アーキテクチャ|設計判断/i.test(text)) return "deep";
+  if (task.subagent_type === "Explore" || /\b(typo|rename|formatting)\b|誤字|軽微な修正|表記ゆれ/.test(text)) return "quick";
   return "balanced";
 }
 

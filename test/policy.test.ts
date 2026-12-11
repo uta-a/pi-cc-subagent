@@ -10,18 +10,20 @@ const task = (extra: Partial<Task> = {}): Task => ({ description: "task", prompt
 const haiku = model("claude-haiku-5-5"), sonnet = model("claude-sonnet-5-5"), opus = model("claude-opus-5-5");
 
 test("task classification uses intent without an extra model call", () => {
+  assert.equal(taskProfile(task({ subagent_type: "Explore" })), "quick");
+  assert.equal(taskProfile(task({ subagent_type: "Plan" })), "deep");
   assert.equal(taskProfile(task()), "balanced");
   assert.equal(taskProfile(task({ prompt: "review race conditions" })), "deep");
   assert.equal(taskProfile(task({ prompt: "rename a typo" })), "quick");
-  assert.equal(taskProfile(task({ profile: "balanced", prompt: "review race conditions" })), "balanced");
+  assert.equal(taskProfile(task({ profile: "balanced", subagent_type: "Plan" })), "balanced");
 });
 test("model and effort adapt to exploration, implementation and hard design", () => {
   const available = [opus, sonnet, haiku];
-  const quick = choosePolicy(task({ prompt: "fix typo" }), opus, available);
+  const quick = choosePolicy(task({ subagent_type: "Explore" }), opus, available);
   assert.equal(quick.model, haiku); assert.equal(quick.effort, "minimal");
   const balanced = choosePolicy(task(), opus, available);
   assert.equal(balanced.model, sonnet); assert.equal(balanced.effort, "low");
-  const deep = choosePolicy(task({ prompt: "architecture review" }), sonnet, available);
+  const deep = choosePolicy(task({ subagent_type: "Plan" }), sonnet, available);
   assert.equal(deep.model, opus); assert.equal(deep.effort, "medium");
 });
 test("routing prefers the current provider and current-generation IDs", () => {
@@ -63,8 +65,8 @@ test("model precedence and effort inheritance are independent of old routing unl
   assert.equal(policy({}, { ...config, defaultModel: "haiku" } as typeof config).model, haiku);
   assert.equal(policy({ model: "sonnet" }, { ...config, defaultModel: "haiku" } as typeof config).model, sonnet);
   assert.equal(policy({ effort: "low" }).effort, "low");
-  assert.equal(policy({ prompt: "fix typo" }, { ...config, autoModel: true }).model, haiku);
-  assert.equal(policy({ model: "sonnet", prompt: "fix typo" }, { ...config, autoModel: true }).model, sonnet);
+  assert.equal(policy({ subagent_type: "Explore" }, { ...config, autoModel: true }).model, haiku);
+  assert.equal(policy({ model: "sonnet", subagent_type: "Explore" }, { ...config, autoModel: true }).model, sonnet);
 });
 test("Agent inherits Pi thinking level, supports CC effort levels and rejects unresolved aliases before launch", async () => {
   for (const effort of [undefined, "low", "medium", "high", "xhigh", "max"]) {
@@ -89,7 +91,7 @@ test("Agent model argument accepts arbitrary provider/model, bare ID, inherit an
 });
 test("settings defaultModel/autoModel select models only when enabled", async () => {
   for (const autoModel of [false, true]) {
-    const h = harness(); h.available([h.ctx.model!, haiku]); h.config({ autoModel }); await h.agent({ prompt: "fix typo" });
+    const h = harness(); h.available([h.ctx.model!, haiku]); h.config({ autoModel }); await h.agent({ subagent_type: "Explore" });
     assert.equal(h.models[0], autoModel ? haiku : h.ctx.model); h.pending[0].resolve(response()); await flush(); h.shutdown();
   }
   const h = harness(); h.available([h.ctx.model!, sonnet]); h.config({ defaultModel: "test/claude-sonnet-5-5" }); await h.agent();

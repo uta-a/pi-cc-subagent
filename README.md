@@ -23,8 +23,8 @@ pi install git:github.com/uta-a/pi-cc-statusline
 ## 使い方
 
 ```text
-/cc-agent 認証処理の入口を探して
-/cc-agent 認証処理のリファクタリング案を作って
+/cc-agent Explore 認証処理の入口を探して
+/cc-agent Plan 認証処理のリファクタリング案を作って
 /cc-agent 指定した不具合を修正してテストして
 ```
 
@@ -34,6 +34,7 @@ pi install git:github.com/uta-a/pi-cc-statusline
 {
   "description": "認証処理の調査",
   "prompt": "認証の入口を探し、関連する絶対パスと要点を報告してください。変更は不要です。",
+  "subagent_type": "Explore",
   "name": "researcher"
 }
 ```
@@ -45,6 +46,7 @@ pi install git:github.com/uta-a/pi-cc-statusline
 | 引数 | 動作 |
 |---|---|
 | `description`, `prompt` | 必須。短い説明と、自己完結した依頼 |
+| `subagent_type` | 省略可。特化型の `Explore` / `Plan` を指定。省略時は全ツールが使える汎用サブエージェントとして起動 |
 | `model` | `provider/model-id`、正確なモデル ID、`sonnet` / `opus` / `haiku` / `fable`、または `inherit` |
 | `effort` | `low` / `medium` / `high` / `xhigh` / `max`。明示的に指定された effort がある場合だけ渡す |
 | `run_in_background` | **既定は true**。`false` なら結果が出るまで待つ |
@@ -54,7 +56,7 @@ pi install git:github.com/uta-a/pi-cc-statusline
 
 背景起動は内部メタデータだけを返します。親は結果を推測せず、別の作業を続けるかユーザーに起動を伝えて待ちます。完了・失敗・停止ごとに、その実行につき1件の通知が届きます。再開後は新たに1件届きます。
 
-前景完了は最終テキストと `agentId` / `<usage>` のトレーラーを返します。空の完了応答には CC のプレースホルダーを返し、失敗はエラーと部分応答を返します。親への各結果・通知は最大100,000文字です。
+前景完了は最終テキストと `agentId` / `<usage>` のトレーラーを返します。`Explore` / `Plan` はテキストのみ。空の完了応答には CC のプレースホルダーを返し、失敗はエラーと部分応答を返します。親への各結果・通知は最大100,000文字です。
 
 ### SendMessage と TaskStop
 
@@ -75,10 +77,19 @@ pi install git:github.com/uta-a/pi-cc-statusline
 
 ## 子のプロンプト・ツール・モデル
 
-エージェント種別（`general-purpose` / `Explore` / `Plan`）や `.claude/agents/*.md` の定義ファイルは持たず、すべて単一の汎用サブエージェントとして起動します。親のシステムプロンプトへのエージェント一覧注入も行いません。
+`.claude/agents/*.md` のカスタム定義は読み込みません。`subagent_type` を省略すると汎用サブエージェントとして起動し、読み取り専用の特化型として `Explore` と `Plan` だけを組み込んでいます。
 
-- **プロンプト**：親のシステムプロンプト（`ctx.getSystemPrompt()`）をそのまま継承し、親の会話履歴はコピーせず独立した会話で開始します。
-- **ツール**：`ctx.tools` のうち `Agent` / `SendMessage` / `TaskStop` と名前に `ask_user` を含む対話ツールを除外した全ツールを利用できます。実行は `ctx.executeTool()` を通すため、Pi の引数検証・親の権限フック・ファイル変更キューが適用されます。
+| `subagent_type` | 用途・ツール |
+|---|---|
+| 省略（汎用） | 複雑な調査・複数工程の実装。親のツールを利用 |
+| `Explore` | ファイル・シンボルを素早く探す用途。`edit` / `write` なし、**bash は利用可能** |
+| `Plan` | コードを探索し実装計画を返す用途。`Explore` と同じ制限 |
+
+Explore / Plan の read-only は**プロンプトと親の権限設定に依存**します。bash や他拡張ツールの副作用を検査するサンドボックスではありません。
+
+- **プロンプト**：親のシステムプロンプト（`ctx.getSystemPrompt()`）をそのまま継承し、`Explore` / `Plan` の場合はそれぞれの読み取り専用プロンプトを末尾に追加します。親の会話履歴はコピーせず独立した会話で開始します。
+- **一覧の提示**：毎ターン `before_agent_start` の `sections["system-reminder"]` で `Explore` / `Plan` の説明・ツール制限・実行モデル `(Model: provider/model-id)` を親へ伝えます（`pi-claude-bridge` 環境にも届きます）。
+- **ツール**：全種別で `Agent` / `SendMessage` / `TaskStop` と名前に `ask_user` を含む対話ツールを除外します。実行は `ctx.executeTool()` を通すため、Pi の引数検証・親の権限フック・ファイル変更キューが適用されます。
 - **モデル**：`Agent.model` > `ccSubagent.defaultModel` > 親。引数・設定のいずれでも `inherit`、エイリアス（`sonnet` / `opus` / `haiku` / `fable`）、完全な `provider/id` または正確なモデル ID を指定できます。エイリアスは利用可能一覧の ID に系列名が含まれるものから、親 provider、`anthropic`、その他の順、同 provider 内は数値を考慮した ID 降順で選びます。解決不能・曖昧な正確 ID はエラーにし、黙って代替しません。
 - **effort**：引数 > `pi.getThinkingLevel()`。Pi の同名レベルへ渡し、非推論モデルは off。provider 固有の変換は Pi に任せます。再開では元のモデル・effort を維持します。
 
@@ -101,7 +112,7 @@ Pi の有効な `settings.json` の `ccSubagent` を各呼び出しで読みま�
 `defaultModel` は省略時に親を継承。`"defaultModel": "sonnet"` のように固定できます。
 
 - **budgets**：既定は off。追加のターン／ツール／出力予算・read 行数制限・重複省略・子ツール結果の追加切り詰めは行わず、要求の `maxTokens` も指定しません。Pi の各ツールと provider 本来の上限は残ります。
-- `"auto"` / `"quick"` / `"balanced"` / `"deep"` は以前の予算制御を再有効化します。auto はキーワードで profile を選択。read は既定200行・最大500行、同じ read / grep / find / ls を省略し、その子が bash / write / edit を行うと記録をクリアします。予算到達時はツール禁止・最大1,024トークンの報告を1回要求し、failed として部分結果を返します。中断時は報告要求を追加しません。
+- `"auto"` / `"quick"` / `"balanced"` / `"deep"` は以前の予算制御を再有効化します。auto は種類・キーワードで profile を選択。read は既定200行・最大500行、同じ read / grep / find / ls を省略し、その子が bash / write / edit を行うと記録をクリアします。予算到達時はツール禁止・最大1,024トークンの報告を1回要求し、failed として部分結果を返します。中断時は報告要求を追加しません。
 - **autoModel**：true の場合、引数にモデル指定がなければ以前の choosePolicy によるモデル振り分けを使います。scoped models を尊重し、追加の分類 API は呼びません。最安保証ではありません。
 - **resultFiles**：true の場合だけ、8 KiB超の最終出力を `os.tmpdir()/pi-cc-subagent/` に保存し、約2 KiBの先頭とパスを返します。ディレクトリ0700・ファイル0600。保存失敗は上限付きインライン出力へ戻し、セッション終了時に作成ファイルを削除します。強制終了時の削除は保証しません。
 - **fileLocks**：既定 ON の **Pi 独自の安全策**。書き込み可能な背景の子の write / edit パスを終了までロックし、別の背景の子と親の write / edit を競合時に拒否します。背景 writer がいる間、親の実行中／成功した編集も予約・保持し、最後の writer 終了で解除します。失敗した親の一時予約は解除します。親のツールが内部で呼ぶ入れ子の write / edit も親の編集として扱います。
@@ -122,7 +133,7 @@ Pi の有効な `settings.json` の `ccSubagent` を各呼び出しで読みま�
 - 行頭の点は、実行中は薄い色です。点滅（600ms ごと）は実行中のツール結果を描くときだけで、完了通知や `/cc-subagent-demo` のように履歴に残る行は点滅しません。全件完了で success、失敗・中断で error、未完了のエージェントが残る間にエラーがあれば点滅せず薄い色のままです。種別を指定しない呼び出しと general-purpose は `Agent` と表示します。
 - 並列ツリーは**デモ専用**です。実際の呼び出しは Pi の別々のツール行になるため、1件ずつ上記の形式で表示します。ツリーは `/cc-subagent-demo`（終了後の形だけ）と `npm run preview`（実行中の形も）で確認できます。形式は `Running N Explore agents…` の見出しと、`├` / `└` / `│` の1文字の枝で各エージェントを並べ、終了後の見出しは `N Explore agents finished`（未完了があれば `N of M`）です。見出しの種別と「種別がそろうか」は subagent_type で判定します。そろう場合は各行に `name: 説明`（name がなければ説明）、そろわない場合は `種別 (説明)` を出します。実行中の行は薄く表示し、その下に `⎿  ` で最新の活動、終了後は薄い `Done` / `Failed` / `Interrupted` です。
 - 背景起動は固定の起動済み表示。完了通知はモデル向けには system-reminder 内の XML ですが、TUI では XML ではなく通常のエージェント行として描画します。
-- 下部一覧は main と実行中の子を最大8件＋残件数表示。ラベルは name、未指定なら `Agent`。表示名は制御文字を空白に置換し24文字まで、重複名は番号で区別します。宛先名自体は変更しません。
+- 下部一覧は main と実行中の子を最大8件＋残件数表示。ラベルは name、未指定なら `subagent_type`（省略時は `Agent`）。表示名は制御文字を空白に置換し24文字まで、重複名は番号で区別します。宛先名自体は変更しません。
 - 入力が空のときの **↑↓**（Shift併用も可）でチャット → main → 子を選択。Enter で子の詳細、main では元の会話に戻ります。端では折り返しません。入力中や権限ダイアログの操作は奪いません。
 - 詳細内は ↑↓ で対象切り替え、PgUp / PgDn でスクロール、Enter / Esc で閉じます。閉じても子は停止しません。
 - `/cc-agents` で詳細、`/cc-agents-stop` で停止。`/cc-subagent-demo` と `/cc-subagent-status-demo` は API 呼び出しなしの架空データ表示です。前者は履歴に残るため、実行中の架空データも終了状態にして保存します。後者は10秒で消え、`off` で即時消去できます。

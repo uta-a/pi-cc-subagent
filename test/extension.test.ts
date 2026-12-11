@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { harness, response, flush } from "./helpers.ts";
+import { harness, response, flush, model } from "./helpers.ts";
 import { FIELD_DESCRIPTIONS, AGENT_PROMPT, SEND_PROMPT } from "../src/cc-texts.ts";
 import { settings } from "../src/settings.ts";
 import { RESULT_MESSAGE_TYPE } from "../src/background.ts";
@@ -8,10 +8,10 @@ import { DOT } from "../src/render.ts";
 import { demoRuns } from "../src/preview.ts";
 import { active, type Details } from "../src/state.ts";
 
-test("registers exactly Agent, SendMessage and TaskStop without subagent_type", () => {
+test("registers exactly Agent, SendMessage and TaskStop with Explore/Plan subagent_type", () => {
   const h = harness(); assert.deepEqual([...h.tools.keys()], ["Agent", "SendMessage", "TaskStop"]);
   const tool = h.tools.get("Agent")!;
-  assert.deepEqual(Object.keys(tool.parameters.properties), ["description", "prompt", "model", "effort", "run_in_background", "name"]);
+  assert.deepEqual(Object.keys(tool.parameters.properties), ["description", "prompt", "subagent_type", "model", "effort", "run_in_background", "name"]);
   assert.equal((tool.parameters.properties.model as { type?: string }).type, "string");
   assert.deepEqual(tool.parameters.required, ["description", "prompt"]);
   for (const [name, description] of Object.entries(FIELD_DESCRIPTIONS)) assert.equal((tool.parameters.properties[name] as { description: string }).description, description);
@@ -20,14 +20,36 @@ test("registers exactly Agent, SendMessage and TaskStop without subagent_type", 
   assert.match(tool.description, /read for a known path/); assert.match(tool.description, /grep tool for a specific symbol/);
   assert.equal(h.tools.get("SendMessage")!.description, SEND_PROMPT); assert.doesNotMatch(SEND_PROMPT, /\| `"main"`/); h.shutdown();
 });
-test("before_agent_start leaves parent system prompt untouched without agent listing", () => {
-  const h = harness(); const first = h.before();
-  assert.equal(first.replaced, false);
-  assert.equal(first.systemPrompt, "PARENT SECRET SYSTEM");
-  const fallback = h.before(undefined, false);
-  assert.equal(fallback.replaced, false);
-  assert.equal(fallback.systemPrompt, "PARENT SECRET SYSTEM");
-  h.shutdown();
+test("before_agent_start injects Explore and Plan listing with actual Pi tools every turn", () => {
+  const h = harness(); const first = h.before().systemPrompt;
+  assert.match(first, /<system-reminder>\nAvailable specialized subagent_type values for the Agent tool/);
+  assert.match(first, /- Explore: Fast read-only search agent/);
+  const explore = first.split("\n").find(line => line.startsWith("- Explore:"))!;
+  assert.match(explore, /Tools: All tools except write, edit/);
+  assert.match(first, /- Plan: Software architect agent/);
+  assert.doesNotMatch(first, /- general-purpose:/);
+  assert.equal(h.before().systemPrompt, first);
+  // Uses a prompt section (forwarded by pi-claude-bridge); replaces the prompt only when sections are unavailable.
+  assert.equal(h.before().replaced, false);
+  const fallback = h.before(undefined, false); assert.equal(fallback.replaced, true); assert.match(fallback.systemPrompt, /<system-reminder>\nAvailable specialized subagent_type/); h.shutdown();
+});
+test("agent listing shows the provider/model each agent would run on", () => {
+  const h = harness();
+  h.available([model("claude-opus-4-6"), model("claude-haiku-5-5", "other"), model("gpt-6-luna", "openai-codex")]);
+  const line = (prompt: string, name: string) => prompt.split("\n").find(l => l.startsWith(`- ${name}:`))!;
+  assert.match(line(h.before().systemPrompt, "Explore"), /\(Tools: [^)]*\) \(Model: test\/claude-opus-4-6\)$/);
+  h.config({ defaultModel: "openai-codex/gpt-6-luna" });
+  assert.match(line(h.before().systemPrompt, "Explore"), /\(Model: openai-codex\/gpt-6-luna\)$/);
+  h.config({ defaultModel: "haiku" });
+  assert.match(line(h.before().systemPrompt, "Plan"), /\(Model: other\/claude-haiku-5-5\)$/);
+  h.config({ defaultModel: "missing/model" });
+  assert.match(line(h.before().systemPrompt, "Plan"), /\(Model: unavailable \(missing\/model\)\)$/);
+  h.config({ autoModel: true });
+  assert.match(line(h.before().systemPrompt, "Plan"), /\(Model: auto \(chosen per task\)\)$/); h.shutdown();
+});
+test("unknown subagent_type errors list Explore and Plan without launching", async () => {
+  const h = harness(); await assert.rejects(h.agent({ subagent_type: "unknown" }), /Explore, Plan/);
+  assert.equal(h.pending.length, 0); h.shutdown();
 });
 test("duplicate provider call IDs keep concurrent foreground UI rows independent", async () => {
   const h = harness(); const a = h.agent({ run_in_background: false }); const b = h.agent({ run_in_background: false });

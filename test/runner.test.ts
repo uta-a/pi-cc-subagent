@@ -59,6 +59,17 @@ test("child inherits parent system prompt and tools except orchestration and ask
   assert.equal(h.messages[0][1].role, "user");
   assert.equal(h.messages[0][1].content, "TASK PROMPT");
 });
+test("Explore/Plan append specialized read-only prompt to parent system prompt and remove edit/write", async () => {
+  for (const type of ["Explore", "Plan"] as const) {
+    const h = setup([calls(["bash", { command: "git status" }], ["edit", { path: "a" }], ["write", { path: "b" }], ["Agent", {}], ["SendMessage", {}], ["TaskStop", {}], ["ask_user_question", {}]), response()]);
+    h.run.task.subagent_type = type; await h.execute();
+    assert.deepEqual(h.nested.map(t => t.name), ["bash"]);
+    const first = h.messages[0][0]; assert.equal(first.role, "system");
+    assert.match(String(first.content), /^PARENT SECRET SYSTEM\n\n/);
+    assert.match(String(first.content), /READ-ONLY MODE - NO FILE MODIFICATIONS/);
+    if (first.role === "system") assert.deepEqual(first.toolsAdded!.map(t => t.name), ["read", "bash", "find", "grep", "ls", "custom_fetch"]);
+  }
+});
 test("first-request error fails without retrying", async () => {
   const rejected = { ...response(""), stopReason: "error" as const, errorMessage: "upstream error", usage: emptyUsage() };
   const h = setup([rejected, response("unreachable")]); await h.execute();
