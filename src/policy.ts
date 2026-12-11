@@ -1,6 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { Effort, Profile, Task } from "./state.ts";
-import type { Definition } from "./definitions.ts";
 import type { Settings } from "./settings.ts";
 
 export const LIMITS = {
@@ -12,8 +11,8 @@ export const LIMITS = {
 export function taskProfile(task: Task): Profile {
   if (task.profile && task.profile !== "auto") return task.profile;
   const text = `${task.description} ${task.prompt}`;
-  if (task.subagent_type === "Plan" || /architecture|race condition|deadlock|security audit|cryptograph|セキュリティ監査|脆弱性|デッドロック|競合状態|アーキテクチャ|設計判断/i.test(text)) return "deep";
-  if (task.subagent_type === "Explore" || /\b(typo|rename|formatting)\b|誤字|軽微な修正|表記ゆれ/.test(text)) return "quick";
+  if (/architecture|race condition|deadlock|security audit|cryptograph|セキュリティ監査|脆弱性|デッドロック|競合状態|アーキテクチャ|設計判断/i.test(text)) return "deep";
+  if (/\b(typo|rename|formatting)\b|誤字|軽微な修正|表記ゆれ/.test(text)) return "quick";
   return "balanced";
 }
 
@@ -33,14 +32,12 @@ export function resolveModel(requested: string | undefined, parent: Model<Api>, 
   return candidates[0];
 }
 
-export function resolvePolicy(task: Task, definition: Definition, config: Settings, parent: Model<Api>, available: readonly Model<Api>[], thinking: Effort, scoped = available) {
+export function resolvePolicy(task: Task, config: Settings, parent: Model<Api>, available: readonly Model<Api>[], thinking: Effort, scoped = available) {
   const taskModel = task.model?.trim() || undefined;
-  const defModel = definition.model?.trim() || undefined;
-  const requested = taskModel ?? defModel ?? (config.defaultModel?.trim() || undefined);
-  const model = !taskModel && !defModel && config.autoModel
+  const requested = taskModel ?? (config.defaultModel?.trim() || undefined);
+  const model = !taskModel && config.autoModel
     ? choosePolicy({ ...task, model: undefined }, parent, scoped).model : resolveModel(requested, parent, available);
-  const effort: Effort = !model.reasoning ? "off" : task.effort && task.effort !== "auto" ? task.effort
-    : typeof definition.effort === "string" ? definition.effort as Effort : thinking;
+  const effort: Effort = !model.reasoning ? "off" : task.effort && task.effort !== "auto" ? task.effort : thinking;
   const profile = config.budgets === "off" ? undefined : config.budgets === "auto" ? taskProfile(task) : config.budgets;
   return { model, effort, profile, limits: profile ? LIMITS[profile] : undefined };
 }

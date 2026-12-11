@@ -22,7 +22,6 @@ export interface Activity {
 }
 export interface Run {
   id: string;
-  turnLimit?: number;
   task: Task;
   status: Status;
   startedAt: number;

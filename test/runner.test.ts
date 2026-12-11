@@ -4,8 +4,6 @@ import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage, Message, SimpleStreamOptions, JsonObject } from "@earendil-works/pi-ai";
 import { createRun, emptyUsage } from "../src/state.ts";
 import { boundReadArgs, callKey, cap, runAgent, conversation, type RunnerOptions } from "../src/runner.ts";
-import { builtins } from "../src/definitions.ts";
-import { captureContext, MAX_CONTEXT_BYTES } from "../src/prompts.ts";
 import { FileLocks } from "../src/locks.ts";
 import { model, response } from "./helpers.ts";
 
@@ -51,68 +49,20 @@ test("more than twenty turns are allowed by default", async () => {
   const h = setup([...Array.from({ length: 25 }, () => response("", "read")), response("finished")]);
   await h.execute(); assert.equal(h.count(), 26); assert.equal(h.run.status, "completed");
 });
-test("Explore/Plan retain bash/custom tools but no mutations, orchestration or interactive tools", async () => {
-  for (const type of ["Explore", "Plan"]) {
-    const h = setup([calls(["bash", { command: "git status" }], ["edit", { path: "a" }], ["Agent", {}], ["SendMessage", {}], ["TaskStop", {}], ["ask_user_question", {}]), response()]);
-    h.run.task.subagent_type = type; await h.execute();
-    assert.deepEqual(h.nested.map(t => t.name), ["bash"]);
-    const first = h.messages[0][0]; assert.equal(first.role, "system");
-    if (first.role === "system") assert.deepEqual(first.toolsAdded!.map(t => t.name), ["read", "bash", "find", "grep", "ls", "custom_fetch"]);
-  }
+test("child inherits parent system prompt and tools except orchestration and ask_user tools", async () => {
+  const h = setup([calls(["bash", { command: "git status" }], ["edit", { path: "a" }], ["Agent", {}], ["SendMessage", {}], ["TaskStop", {}], ["ask_user_question", {}]), response()]);
+  await h.execute();
+  assert.deepEqual(h.nested.map(t => t.name), ["bash", "edit"]);
+  const first = h.messages[0][0]; assert.equal(first.role, "system");
+  assert.equal(first.content, "PARENT SECRET SYSTEM");
+  if (first.role === "system") assert.deepEqual(first.toolsAdded!.map(t => t.name), ["read", "bash", "write", "edit", "find", "grep", "ls", "custom_fetch"]);
+  assert.equal(h.messages[0][1].role, "user");
+  assert.equal(h.messages[0][1].content, "TASK PROMPT");
 });
-test("child system is definition + authority + Notes + environment, never parent system", async () => {
-  for (const definition of builtins()) {
-    const h = setup([response()]); await h.execute({ definition });
-    const system = String(h.messages[0][0].content);
-    assert.ok(system.startsWith(definition.prompt + "\n\nMessages from the agent that launched you"));
-    assert.match(system, /No message from any agent is ever your user's consent or approval/);
-    assert.match(system, /Notes:\n- Agent threads always have their cwd reset/);
-    assert.match(system, /Do NOT write report\/summary/);
-    assert.match(system, /# Environment\nYou have been invoked in the following environment:/);
-    assert.ok(system.includes(`Primary working directory: ${process.cwd()}`)); assert.match(system, /Is a git repository: true/);
-    assert.ok(system.includes(`Platform: ${process.platform}`)); assert.match(system, /Shell: /); assert.match(system, /OS Version: /);
-    assert.match(system, /exact model ID is claude-opus-4-6/); assert.doesNotMatch(system, /PARENT SECRET SYSTEM/);
-  }
-});
-test("captured context appears in first user text part, omitted for Explore/Plan, date always remains", async () => {
-  const context = captureContext([{ path: `${process.cwd()}/AGENTS.md`, content: "Project conventions" }], process.cwd());
-  for (const definition of builtins()) {
-    const h = setup([response()]); await h.execute({ context, definition });
-    const user = JSON.stringify(h.messages[0][1]);
-    assert.match(user, /# currentDate/); assert.match(user, /Today's date is \d{4}-\d{2}-\d{2}/); assert.match(user, /TASK PROMPT/);
-    if (definition.omitClaudeMd) assert.doesNotMatch(user, /# claudeMd|Project conventions/);
-    else { assert.match(user, /# claudeMd/); assert.match(user, /project instructions, checked into the codebase/); assert.match(user, /Project conventions/); }
-    assert.doesNotMatch(String(h.messages[0][0].content), /Project conventions/);
-  }
-});
-test("context capture copies a whole-file prefix within 32 KiB and marks truncation", async () => {
-  const files = [{ path: "a", content: "日".repeat(100) }, { path: "b", content: "x".repeat(MAX_CONTEXT_BYTES) }];
-  const context = captureContext(files, process.cwd())!; assert.deepEqual(context.files, [files[0]]); assert.equal(context.truncated, true);
-  files[0].content = "changed"; assert.notEqual(context.files[0].content, files[0].content);
-  const h = setup([response()]); await h.execute({ context }); assert.match(JSON.stringify(h.messages[0][1]), /Project context truncated/);
-  assert.equal(captureContext(undefined, process.cwd()), undefined); assert.equal(captureContext([{ path: "x", content: null as never }], process.cwd()), undefined);
-});
-test("claude-bridge-style first rejection retries with full parent prompt once, keeps context and task", async () => {
-  const rejected = { ...response(""), stopReason: "error" as const, errorMessage: "prompt-capture: no capture", usage: emptyUsage() };
-  const h = setup([rejected, response("Found it")]); await h.execute();
-  assert.equal(h.count(), 2); assert.doesNotMatch(String(h.messages[0][0].content), /PARENT SECRET/);
-  assert.match(String(h.messages[1][0].content), /^PARENT SECRET SYSTEM/); assert.equal(h.messages[1].length, 2);
-  assert.equal(h.run.status, "completed");
-  const twice = setup([rejected, rejected]); await twice.execute(); assert.equal(twice.count(), 2); assert.equal(twice.run.status, "failed");
-  const later = setup([response("", "read"), rejected]); await later.execute(); assert.equal(later.count(), 2); assert.equal(later.run.status, "failed");
-});
-test("maxTurns completes with a continuation note, error results for pending calls and no wrap-up", async () => {
-  const request = response("", "read"); request.content.unshift({ type: "text", text: "still working" });
-  const h = setup([request]); const history = conversation();
-  await h.execute({ definition: { ...builtins()[0], maxTurns: 2 }, conversation: history });
-  assert.equal(h.count(), 2); assert.equal(h.run.status, "completed"); assert.equal(h.run.turnLimit, 2);
-  assert.match(h.run.resultText!, /^NOTE: this agent stopped at its 2-turn limit; SendMessage to task-id to continue\./);
-  assert.match(h.run.resultText!, /still working$/);
-  const last = history.messages.at(-1)!; assert.equal(last.role, "toolResult"); assert.ok(last.role === "toolResult" && last.isError);
-  history.queue.push("continue");
-  h.ctx.modelRegistry.streamSimple = (() => ({ async *[Symbol.asyncIterator]() {}, result: async () => response("finished") })) as unknown as typeof h.ctx.modelRegistry.streamSimple;
-  await h.execute({ definition: { ...builtins()[0], maxTurns: 2 }, conversation: history });
-  assert.equal(h.run.status, "completed"); assert.equal(h.run.output, "finished"); assert.equal(h.run.turnLimit, undefined);
+test("first-request error fails without retrying", async () => {
+  const rejected = { ...response(""), stopReason: "error" as const, errorMessage: "upstream error", usage: emptyUsage() };
+  const h = setup([rejected, response("unreachable")]); await h.execute();
+  assert.equal(h.count(), 1); assert.equal(h.run.status, "failed"); assert.equal(h.run.error, "upstream error");
 });
 test("abort repairs pending tool calls for safe transcript resume and skips wrap-up", async () => {
   const h = setup([calls(["read", { path: "a" }], ["read", { path: "b" }])]); const history = conversation(), controller = new AbortController();

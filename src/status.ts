@@ -10,15 +10,9 @@ const MAX_BADGES = 8;
 const WHITE = rgbColor(255, 255, 255);
 const GRAY = rgbColor(153, 153, 153);
 
-export function agentRole(run: Run): "explore" | "plan" | "worker" {
-  if (run.task.subagent_type === "Explore") return "explore";
-  if (run.task.subagent_type === "Plan") return "plan";
-  return "worker";
-}
-
-/** Base footer label: the caller's name, otherwise its loaded agent type. */
+/** Base footer label: the caller's name, otherwise its agent label. */
 export function baseLabel(run: Run): string {
-  return customName(run.task) ?? run.task.subagent_type ?? "general-purpose";
+  return customName(run.task) ?? run.task.subagent_type ?? "Agent";
 }
 
 /** CC's footer shows live agents, not completed transcript rows. Dot labels are our adaptation. */

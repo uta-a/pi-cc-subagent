@@ -1,14 +1,19 @@
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import type { Message, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import type { Message, SimpleStreamOptions, Tool } from "@earendil-works/pi-ai";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { addUsage, toolLabel, type Effort, type Run } from "./state.ts";
 import { resolvePolicy } from "./policy.ts";
-import { builtins, childTools, type Definition } from "./definitions.ts";
-import { childSystem, userContext, type ProjectContext } from "./prompts.ts";
 import { mutationPath, type FileLocks } from "./locks.ts";
 import type { ResultFiles } from "./results.ts";
 import type { Settings } from "./settings.ts";
+
+export function childTools<T extends Tool>(tools: readonly T[]): T[] {
+  return tools.filter(tool => {
+    const name = tool.name.toLowerCase();
+    return !["agent", "sendmessage", "taskstop"].includes(name) && !name.includes("ask_user");
+  });
+}
 
 export interface Conversation {
   messages: Message[];
@@ -17,11 +22,9 @@ export interface Conversation {
 }
 export const conversation = (): Conversation => ({ messages: [], queue: [], sessionId: `cc-subagent-${randomUUID()}` });
 export interface RunnerOptions {
-  context?: ProjectContext;
   locks?: FileLocks;
   results?: ResultFiles;
   label?: string;
-  definition?: Definition;
   config?: Settings;
   thinking?: Effort;
   policy?: ReturnType<typeof resolvePolicy>;
@@ -53,7 +56,6 @@ export async function runAgent(run: Run, ctx: ExtensionToolContext, signal: Abor
   run.output = "";
   run.error = undefined;
   run.resultText = undefined;
-  run.turnLimit = undefined;
   const history = options.conversation ?? conversation();
   const messages = history.messages;
   const outputStart = run.usage.output;
@@ -79,24 +81,19 @@ export async function runAgent(run: Run, ctx: ExtensionToolContext, signal: Abor
   try {
     signal.throwIfAborted();
     if (!ctx.model) throw new Error("Select a Pi model before running a subagent.");
-    const definition = options.definition ?? builtins().find(d => d.name === (run.task.subagent_type ?? "general-purpose"));
-    if (!definition) throw new Error(`Unknown agent type: ${run.task.subagent_type}`);
     const config = options.config ?? { maxConcurrent: 20, budgets: "off", autoModel: false, resultFiles: false, fileLocks: true };
     const available = ctx.modelRegistry.getAvailable?.() ?? [ctx.model];
     const scoped = ctx.scopedModels?.length ? available.filter(model => ctx.scopedModels.some(entry => entry.model.provider === model.provider && entry.model.id === model.id)) : available;
-    const { model, effort, profile, limits } = options.policy ?? resolvePolicy(run.task, definition, config, ctx.model, available, options.thinking ?? ctx.thinkingLevel ?? "off", scoped);
+    const { model, effort, profile, limits } = options.policy ?? resolvePolicy(run.task, config, ctx.model, available, options.thinking ?? ctx.thinkingLevel ?? "off", scoped);
     run.model = `${model.provider}/${model.id}`;
     run.effort = effort;
     run.profile = profile;
-    const tools = childTools(ctx.tools, definition);
+    const tools = childTools(ctx.tools);
     const toolsByName = new Set(tools.map(t => t.name));
-    const fresh = messages.length === 0;
-    const system = childSystem(definition, ctx.cwd, model);
-    if (fresh) messages.push(
-      { role: "system", content: system, toolsAdded: tools, timestamp: Date.now() },
-      { role: "user", content: [{ type: "text", text: userContext(definition, ctx.cwd, options.context) }, { type: "text", text: run.task.prompt }], timestamp: Date.now() },
+    if (messages.length === 0) messages.push(
+      { role: "system", content: ctx.getSystemPrompt(), toolsAdded: tools, timestamp: Date.now() },
+      { role: "user", content: run.task.prompt, timestamp: Date.now() },
     );
-    let retried = false;
     const seen = new Set<string>();
     let budget: string | undefined;
     for (let turn = 0; ; turn++) {
@@ -129,14 +126,6 @@ export async function runAgent(run: Run, ctx: ExtensionToolContext, signal: Abor
       signal.throwIfAborted();
       const text = message.content.filter(p => p.type === "text").map(p => p.text).join("\n");
       if (message.stopReason === "error") {
-        if (fresh && turn === 0 && !retried && message.usage.output === 0 && !text && !message.content.some(p => p.type === "toolCall")) {
-          retried = true;
-          const head = messages[0];
-          if (head.role === "system") head.content = `${ctx.getSystemPrompt()}\n\n${system}`;
-          activity("Provider rejected the child prompt; retrying with the full parent prompt", "text");
-          turn--;
-          continue;
-        }
         // Pi drops errored assistant messages when sending, so keeping it (and repairing its tool calls) would orphan results on resume.
         if (text) run.output = text;
         throw new Error(message.errorMessage || "Model request failed");
@@ -146,13 +135,6 @@ export async function runAgent(run: Run, ctx: ExtensionToolContext, signal: Abor
       if (text) run.output = text;
       update();
       const calls = message.content.filter(p => p.type === "toolCall");
-      if (calls.length && definition.maxTurns && turn + 1 >= definition.maxTurns) {
-        repair(`Agent stopped at its ${definition.maxTurns}-turn limit; SendMessage to task-id to continue.`);
-        run.turnLimit = definition.maxTurns;
-        run.output = `NOTE: this agent stopped at its ${definition.maxTurns}-turn limit; SendMessage to task-id to continue.\n\n${text}`;
-        run.status = "completed";
-        return;
-      }
       if (limits && run.usage.output - outputStart >= limits.output) budget = "output budget";
       if (limits && calls.length && turn + 1 >= limits.turns) budget ??= "turn budget";
       if (!calls.length && !budget) {

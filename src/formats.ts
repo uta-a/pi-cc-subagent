@@ -15,7 +15,6 @@ export function foregroundText(run: Run): string {
   const text = [run.error, run.resultText ?? run.output].filter(Boolean).join("\n\n");
   if (run.status !== "completed") return capResult(text);
   const body = text || "(Subagent completed but returned no output.)";
-  if (["Explore", "Plan"].includes(run.task.subagent_type ?? "")) return capResult(body);
   const trailer = `\nagentId: ${run.id} (use SendMessage with to: '${run.id}', summary: '<5-10 word recap>' to continue this agent)\n<usage>subagent_tokens: ${run.tokens}\ntool_uses: ${run.toolUses}\nduration_ms: ${run.durationMs}</usage>`;
   return capResult(body, MAX_RESULT_CHARS - trailer.length) + trailer;
 }
@@ -23,8 +22,7 @@ export function foregroundText(run: Run): string {
 const bounded = (text: string, limit: number) => text.length <= limit ? text : prefix(text, limit - TRUNCATED.length) + TRUNCATED;
 export function notification(run: Run): string {
   const state = run.status === "aborted" ? "killed" : run.status === "failed" ? "failed" : "completed";
-  const summary = `Agent "${run.task.description}" ` + (state === "killed" ? "was stopped" : state === "failed" ? `failed: ${run.error}`
-    : run.turnLimit ? `stopped at its ${run.turnLimit}-turn limit` : "finished");
+  const summary = `Agent "${run.task.description}" ` + (state === "killed" ? "was stopped" : state === "failed" ? `failed: ${run.error}` : "finished");
   const result = run.resultText ?? run.output;
   const tail = `<usage>\n  <subagent_tokens>${run.tokens}</subagent_tokens>\n  <tool_uses>${run.toolUses}</tool_uses>\n  <duration_ms>${run.durationMs}</duration_ms>\n</usage>\n</task-notification>\n</system-reminder>`;
   const start = `<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>\n<task-id>${run.id}</task-id>\n<status>${state}</status>\n<summary>`;

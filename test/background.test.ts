@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Component } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { capacityError, RESULT_MESSAGE_TYPE } from "../src/background.ts";
-import { emptyUsage, type Details } from "../src/state.ts";
+import type { Details } from "../src/state.ts";
 import { harness, response, flush } from "./helpers.ts";
 
 const idOf = (result: { details?: Details }) => result.details!.runs[0].id;
@@ -14,12 +14,12 @@ const textOf = (h: ReturnType<typeof harness>, index = 0) => String(h.sent[index
 
 test("background is default; each call has a cryptographic ID, frozen receipt and one followUp", async () => {
   const h = harness();
-  const a = await h.agent({ name: "researcher" }), b = await h.agent({ subagent_type: "Plan" });
+  const a = await h.agent({ name: "researcher" }), b = await h.agent();
   assert.match(idOf(a), /^a[0-9a-f]{16}$/); assert.notEqual(idOf(a), idOf(b));
   assert.equal(h.pending.length, 2); assert.equal(a.usage, undefined);
   assert.equal(a.content[0].text, `Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\nagentId: ${idOf(a)} (internal ID - do not mention to user. Use SendMessage with to: '${idOf(a)}', summary: '<5-10 word recap>' to continue this agent.)\nThe agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.\nIn your own words, briefly tell the user what you launched — do not echo this tool result. Agent results will arrive in a subsequent message. If the user asks for progress, say the agent is still running.`);
-  h.pending[1].resolve(response("Plan answer")); await flush();
-  assert.equal(h.sent.length, 1); assert.match(textOf(h), /<result>Plan answer<\/result>/);
+  h.pending[1].resolve(response("Second answer")); await flush();
+  assert.equal(h.sent.length, 1); assert.match(textOf(h), /<result>Second answer<\/result>/);
   h.pending[0].resolve(response("Code answer")); await flush();
   assert.equal(h.sent.length, 2); assert.equal(a.details!.runs[0].status, "running");
   assert.deepEqual(h.sent[0].options, { deliverAs: "followUp", triggerTurn: true });
@@ -30,16 +30,13 @@ test("background is default; each call has a cryptographic ID, frozen receipt an
   h.shutdown();
 });
 
-test("false waits and foreground formats include usage except Explore/Plan", async () => {
-  for (const type of ["general-purpose", "Explore", "Plan"]) {
-    const h = harness(); let settled = false;
-    const call = h.agent({ subagent_type: type, run_in_background: false }).then(result => { settled = true; return result; });
-    await flush(); assert.equal(settled, false);
-    h.pending[0].resolve(response("answer")); const result = await call;
-    if (type !== "general-purpose") assert.equal(result.content[0].text, "answer");
-    else assert.match(result.content[0].text, new RegExp(`^answer\\nagentId: ${idOf(result)} .*\\n<usage>subagent_tokens: 110\\ntool_uses: 0\\nduration_ms: \\d+</usage>$`));
-    assert.equal(result.usage!.totalTokens, 110); assert.equal(h.sent.length, 0); h.shutdown();
-  }
+test("false waits and foreground format includes agentId and usage", async () => {
+  const h = harness(); let settled = false;
+  const call = h.agent({ run_in_background: false }).then(result => { settled = true; return result; });
+  await flush(); assert.equal(settled, false);
+  h.pending[0].resolve(response("answer")); const result = await call;
+  assert.match(result.content[0].text, new RegExp(`^answer\\nagentId: ${idOf(result)} .*\\n<usage>subagent_tokens: 110\\ntool_uses: 0\\nduration_ms: \\d+</usage>$`));
+  assert.equal(result.usage!.totalTokens, 110); assert.equal(h.sent.length, 0); h.shutdown();
 });
 test("empty output completes with CC placeholder; foreground errors retain partial text", async () => {
   for (const failed of [false, true]) {
@@ -187,11 +184,11 @@ test("resume re-reads budget settings without changing its original model or eff
   assert.equal("maxTokens" in h.choices[2], false); h.pending[2].resolve(response()); await flush(); h.shutdown();
 });
 
-test("an omitted agent type is shown as Agent, not general-purpose", async () => {
+test("unnamed agent runs are shown as Agent", async () => {
   const h = harness(); const tool = h.tools.get("Agent")!;
   const call = h.agent({ run_in_background: false }); await flush();
   h.pending[0].resolve(response("answer")); const result = await call;
-  assert.equal(result.details!.runs[0].task.subagent_type, "general-purpose");
+  assert.equal(result.details!.runs[0].task.subagent_type, undefined);
   const row = tool.renderResult(result, { expanded: false }, h.theme, { keyHint: () => "" }).render(200)[0];
   assert.match(row, /Agent\(Find code\)/); assert.doesNotMatch(row, /general-purpose/);
   await h.agent(); h.pending[1].resolve(response("later")); await flush();
@@ -250,12 +247,6 @@ test("fileLocks default on, configurable off; foreground remains outside backgro
     if (fileLocks === false) assert.equal(main, undefined); else assert.deepEqual(main, { block: true, reason: `${join(process.cwd(), "shared.ts")} is being modified by background agent writer; wait for its result message or stop it with /cc-agents-stop writer.` });
     h.pending[1].resolve(response()); await flush(); h.shutdown();
   }
-});
-test("zero-output first-request refusal retries once, later failure does not retry", async () => {
-  const h = harness(); await h.agent(); const rejected = { ...response(""), stopReason: "error" as const, errorMessage: "prompt-capture: no capture", usage: emptyUsage() };
-  h.pending[0].resolve(rejected); await flush();
-  assert.equal(h.pending.length, 2); assert.match(String(h.conversations[1][0].content), /^PARENT SECRET SYSTEM/);
-  h.pending[1].resolve(rejected); await flush(); assert.equal(h.pending.length, 2); assert.match(textOf(h), /failed/); h.shutdown();
 });
 
 test("a foreground result is frozen before its slot can be resumed", async () => {
