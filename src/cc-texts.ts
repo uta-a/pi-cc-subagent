@@ -14,7 +14,7 @@ export const FIELD_DESCRIPTIONS = {
   "description": "A short (3-5 word) description of the task",
   "prompt": "The task for the agent to perform",
   "subagent_type": "The type of specialized agent to use for this task",
-  "model": "Optional model override for this agent. Takes precedence over the agent definition's model frontmatter and the configured default subagent model. If omitted, uses the agent definition's model, else the default (inherits from the parent unless a default subagent model is configured).",
+  "model": "Optional model override for this agent. Accepts `provider/model-id`, an exact available model ID, a Claude alias (`sonnet`, `opus`, `haiku`, `fable`), or `inherit`. Takes precedence over the agent definition's model frontmatter and the configured default subagent model. If omitted, uses the agent definition's model, else the default (inherits from the parent unless a default subagent model is configured).",
   "effort": "Reasoning effort for this agent. Set this ONLY when the user, or instructions such as CLAUDE.md or a skill, explicitly ask that this agent or delegated work run at a specific effort level, never on your own judgment; otherwise omit it and the agent runs at its usual effort.",
   "run_in_background": "Agents run in the background by default; you will be notified when one completes. Set to false only when your very next action depends on this agent's result and nothing else could usefully happen while it runs — otherwise leave it in the background so the user can hand you other work.",
   "name": "Name for the spawned agent. Makes it addressable via SendMessage({to: name}) while running."

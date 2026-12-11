@@ -12,6 +12,7 @@ test("registers exactly Agent, SendMessage and TaskStop; Agent schema is CC's su
   const h = harness(); assert.deepEqual([...h.tools.keys()], ["Agent", "SendMessage", "TaskStop"]);
   const tool = h.tools.get("Agent")!;
   assert.deepEqual(Object.keys(tool.parameters.properties), ["description", "prompt", "subagent_type", "model", "effort", "run_in_background", "name"]);
+  assert.equal((tool.parameters.properties.model as { type?: string }).type, "string");
   assert.deepEqual(tool.parameters.required, ["description", "prompt"]);
   for (const [name, description] of Object.entries(FIELD_DESCRIPTIONS)) assert.equal((tool.parameters.properties[name] as { description: string }).description, description);
   assert.notEqual(tool.executionMode, "sequential");

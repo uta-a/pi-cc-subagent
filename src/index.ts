@@ -19,7 +19,7 @@ export const agentSchema = Type.Object({
   description: Type.String({ description: D.description }),
   prompt: Type.String({ description: D.prompt }),
   subagent_type: Type.Optional(Type.String({ description: D.subagent_type })),
-  model: Type.Optional(Type.Union((["sonnet", "opus", "haiku", "fable"] as const).map(value => Type.Literal(value)), { description: D.model })),
+  model: Type.Optional(Type.String({ description: D.model })),
   effort: Type.Optional(Type.Union((["low", "medium", "high", "xhigh", "max"] as const).map(value => Type.Literal(value)), { description: D.effort })),
   run_in_background: Type.Optional(Type.Boolean({ description: D.run_in_background })),
   name: Type.Optional(Type.String({ description: D.name })),

@@ -18,20 +18,26 @@ export function taskProfile(task: Task): Profile {
 }
 
 export function resolveModel(requested: string | undefined, parent: Model<Api>, available: readonly Model<Api>[]): Model<Api> {
-  if (!requested || requested === "inherit") return parent;
-  const alias = ["sonnet", "opus", "haiku", "fable"].includes(requested);
-  const candidates = available.filter(model => alias ? model.id.toLowerCase().includes(requested)
-    : requested === `${model.provider}/${model.id}` || requested === model.id);
+  const spec = requested?.trim();
+  if (!spec || spec === "inherit") return parent;
+  const alias = ["sonnet", "opus", "haiku", "fable"].includes(spec);
+  const candidates = available.filter(model => alias ? model.id.toLowerCase().includes(spec)
+    : spec === `${model.provider}/${model.id}` || spec === model.id);
   const rank = (provider: string) => provider === parent.provider ? 0 : provider === "anthropic" ? 1 : 2;
   candidates.sort((a, b) => rank(a.provider) - rank(b.provider) || a.provider.localeCompare(b.provider)
     || b.id.localeCompare(a.id, "en", { numeric: true }));
-  if (!candidates.length || (!alias && candidates.length > 1)) throw new Error(`Model unavailable or ambiguous: ${requested}`);
+  if (!candidates.length || (!alias && candidates.length > 1)) {
+    const hint = candidates.length > 1 ? ` (matches: ${candidates.map(m => `${m.provider}/${m.id}`).join(", ")})` : "";
+    throw new Error(`Model unavailable or ambiguous: ${spec}${hint}`);
+  }
   return candidates[0];
 }
 
 export function resolvePolicy(task: Task, definition: Definition, config: Settings, parent: Model<Api>, available: readonly Model<Api>[], thinking: Effort, scoped = available) {
-  const requested = task.model ?? definition.model ?? config.defaultModel;
-  const model = !task.model && !definition.model && config.autoModel
+  const taskModel = task.model?.trim() || undefined;
+  const defModel = definition.model?.trim() || undefined;
+  const requested = taskModel ?? defModel ?? (config.defaultModel?.trim() || undefined);
+  const model = !taskModel && !defModel && config.autoModel
     ? choosePolicy({ ...task, model: undefined }, parent, scoped).model : resolveModel(requested, parent, available);
   const effort: Effort = !model.reasoning ? "off" : task.effort && task.effort !== "auto" ? task.effort
     : typeof definition.effort === "string" ? definition.effort as Effort : thinking;

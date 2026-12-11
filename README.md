@@ -18,7 +18,7 @@ pi install git:github.com/uta-a/pi-cc-statusline
 
 起動中の Pi には `/reload` で反映します。更新は `pi update git:github.com/uta-a/pi-cc-subagent`。
 
-以前の `cc_subagent` は廃止しました。`tasks` 配列・呼び出し単位の `profile`・任意のモデル ID を受け取る旧スキーマとの互換性はありません。新しいセッションで使ってください。ほかの拡張が同じツール名を登録している場合は、併用を避けてください。
+以前の `cc_subagent` は廃止しました。`tasks` 配列・呼び出し単位の `profile` を受け取る旧スキーマとの互換性はありません。新しいセッションで使ってください。ほかの拡張が同じツール名を登録している場合は、併用を避けてください。
 
 ## 使い方
 
@@ -47,7 +47,7 @@ pi install git:github.com/uta-a/pi-cc-statusline
 |---|---|
 | `description`, `prompt` | 必須。短い説明と、自己完結した依頼 |
 | `subagent_type` | 読み込んだ定義名。省略時は `general-purpose`。未知の名前は利用可能な種類を示してエラー |
-| `model` | `sonnet` / `opus` / `haiku` / `fable` のみ |
+| `model` | `provider/model-id`、正確なモデル ID、`sonnet` / `opus` / `haiku` / `fable`、または `inherit` |
 | `effort` | `low` / `medium` / `high` / `xhigh` / `max`。明示的に指定された effort がある場合だけ渡す |
 | `run_in_background` | **既定は true**。`false` なら結果が出るまで待つ。ただし定義の `background: true` が優先 |
 | `name` | 表示名兼 SendMessage / TaskStop の宛先。同名は最後に起動した子が優先 |
@@ -122,7 +122,7 @@ CC のコア名は `Read→read`, `Grep→grep`, `Glob→find`, `Bash→bash`, `
 
 親には毎ターン、CC と同じ形式のエージェント一覧（`- 名前: 説明 (Tools: …)`）を渡します。**Pi 独自の追加として、各行の末尾に `(Model: provider/model-id)` を付けます**。値は `model` 引数を省略して呼んだ場合に使われるモデルで、親のモデルを `/model` で切り替えると次のターンから追従します。`autoModel` が有効で定義にモデル指定がない場合は `auto (chosen per task)`、解決できない指定は `unavailable (…)` と表示します。一覧はプロンプトの section（`<system-reminder>`）として追加します。システムプロンプト全体は置き換えないので、`pi-claude-bridge` 経由のメインモデルにも届きます。
 
-モデル選択は `Agent.model` > 定義の `model` > `ccSubagent.defaultModel` > 親。定義・設定では `inherit`、エイリアス、完全な `provider/id` または正確なモデル ID を指定できます。エイリアスは利用可能一覧の ID に系列名が含まれるものから、親 provider、`anthropic`、その他の順、同 provider 内は数値を考慮した ID 降順で選びます。解決不能・曖昧な正確 ID はエラーにし、黙って代替しません。
+モデル選択は `Agent.model` > 定義の `model` > `ccSubagent.defaultModel` > 親。引数・定義・設定のいずれでも `inherit`、エイリアス、完全な `provider/id` または正確なモデル ID を指定できます。エイリアスは利用可能一覧の ID に系列名が含まれるものから、親 provider、`anthropic`、その他の順、同 provider 内は数値を考慮した ID 降順で選びます。解決不能・曖昧な正確 ID はエラーにし、黙って代替しません。
 
 effort は引数 > 定義の文字列 > `pi.getThinkingLevel()`。Pi の同名レベルへ渡し、非推論モデルは off。provider 固有の変換は Pi に任せます。再開では元のモデル・effort を維持します。
 

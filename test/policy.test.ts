@@ -54,7 +54,9 @@ test("aliases prefer parent provider, then anthropic, then others, newest numeri
   assert.throws(() => resolveModel("fable", opus, [opus]), /unavailable/);
   assert.throws(() => resolveModel("missing/id", opus, [opus]), /unavailable/);
   assert.equal(resolveModel("test/claude-opus-5-5", sonnet, [opus]), opus);
+  assert.equal(resolveModel(" test/claude-opus-5-5 ", sonnet, [opus]), opus);
   assert.equal(resolveModel(opus.id, sonnet, [opus]), opus);
+  assert.throws(() => resolveModel(opus.id, sonnet, [opus, model(opus.id, "other")]), /ambiguous:.*test\/claude-opus-5-5.*other\/claude-opus-5-5/);
 });
 test("model precedence and effort inheritance are independent of old routing unless opted in", () => {
   const config = { maxConcurrent: 20, budgets: "off" as const, autoModel: false, resultFiles: false, fileLocks: true };
@@ -77,6 +79,18 @@ test("Agent inherits Pi thinking level, supports CC effort levels and rejects un
   const h = harness(); await assert.rejects(h.agent({ model: "fable" }), /unavailable/); assert.equal(h.pending.length, 0);
   h.ctx.model!.reasoning = false; await h.agent({ effort: "max" }); assert.equal(h.choices[0].reasoning, undefined);
   h.pending[0].resolve(response()); await flush(); h.shutdown();
+});
+test("Agent model argument accepts arbitrary provider/model, bare ID, inherit and rejects ambiguous or missing models", async () => {
+  const gpt = model("gpt-6-luna", "openai-codex"), dup = model("shared-id", "other"), dupParent = model("shared-id", "test");
+  const h = harness(); h.available([h.ctx.model!, sonnet, gpt, dup, dupParent]);
+  await h.agent({ model: "openai-codex/gpt-6-luna" }); assert.equal(h.models.at(-1), gpt);
+  await h.agent({ model: "gpt-6-luna" }); assert.equal(h.models.at(-1), gpt);
+  h.config({ defaultModel: "openai-codex/gpt-6-luna" });
+  await h.agent({ model: "inherit" }); assert.equal(h.models.at(-1), h.ctx.model);
+  await h.agent({ model: "   " }); assert.equal(h.models.at(-1), gpt);
+  await assert.rejects(h.agent({ model: "shared-id" }), /ambiguous: shared-id \(matches: test\/shared-id, other\/shared-id\)/);
+  await assert.rejects(h.agent({ model: "missing/model" }), /unavailable/);
+  for (const pending of h.pending) pending.resolve(response()); await flush(); h.shutdown();
 });
 test("settings defaultModel/autoModel select models only when enabled", async () => {
   for (const autoModel of [false, true]) {
